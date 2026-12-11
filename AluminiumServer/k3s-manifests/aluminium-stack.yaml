@@ -28,7 +28,7 @@ spec:
     spec:
       containers:
         - name: mongodb
-          image: mongo:latest
+          image: mongo:8.2
           ports:
             - containerPort: 27017
           env:
@@ -71,7 +71,7 @@ spec:
     spec:
       containers:
         - name: aluminium-server
-          image: ghcr.io/pandatwoxx/aluminium/aluminium-server:c80a125fcfb2c74b17473fc8bb330bdba7740891
+          image: ghcr.io/pandatwoxx/aluminium/aluminium-server:9cffb032e47e0849fb2e11d7e0586f265a13479e
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
