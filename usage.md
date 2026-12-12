@@ -196,6 +196,138 @@ Package metadata can include:
 
 Forge packages may prompt for an output directory and install to the directory supplied by `--output`. Custom build systems and forge registration require appropriate server scopes.
 
+### How package installation works
+
+Each installation request follows this sequence:
+
+1. **Resolve metadata.** The CLI searches `search_servers` in order. For `name@version`, it requests that exact package. For `name`, it lists packages and chooses the highest version using Aluminium's version comparison logic.
+2. **Resolve dependencies.** Every dependency in `name@version` form or name form is added to the dependency graph.
+3. **Detect cycles.** The graph is topologically sorted. Installation stops if a dependency cycle is found.
+4. **Choose install order.** Dependencies are installed before packages that depend on them.
+5. **Check installed state.** `~/.aluminium/installed.json` records the package name, version, source server, and optional custom install directory.
+6. **Try a prebuilt archive.** The CLI requests `/api/downloadPrebuilt` for `name@version` and downloads a `.tar.gz`.
+7. **Fallback to source.** If no prebuilt archive is available, the CLI asks whether to build from source, prepares the source, runs the build script, and then runs the install script.
+8. **Refresh the environment.** The CLI rewrites `~/.aluminium/env` and records the successful installation in `installed.json`.
+
+Example installed state:
+
+```json
+{
+  "packages": {
+    "curl": {
+      "version": "8.0.0",
+      "server": "https://aluminium-server.warmraisin.com",
+      "installDir": ""
+    }
+  }
+}
+```
+
+An empty `installDir` means the normal package location is `~/.aluminium/install/<name>`. Forge packages store their absolute user-selected `--output` directory in `installDir`.
+
+### Prebuilt binaries
+
+A prebuilt package archive is extracted into the package's install directory. Before extraction, the CLI creates the destination and removes an existing copy for the same package.
+
+The archive extractor:
+
+- Expects gzip-compressed tar streams (`.tar.gz`)
+- Creates directories and regular files
+- Refuses paths that escape the package destination directory
+- Does not process tar symlinks or special entries
+- Preserves executable file modes for regular files
+
+Archives often contain one top-level package directory, such as:
+
+```text
+example-1.0.0/bin/example
+example-1.0.0/lib/libexample.so
+```
+
+After extraction, Aluminium normalizes that layout by moving `bin`, `sbin`, `lib`, `lib64`, `include`, and related directories to the package root:
+
+```text
+~/.aluminium/install/example/
+├── bin/example
+├── lib/libexample.so
+└── include/example.h
+```
+
+This normalization makes package layout predictable for PATH and compiler environment handling. The CLI does not currently create a separate global symlink or copy every executable into `~/.aluminium/bin`; it exposes package executables by adding their `bin/` directories to `PATH`.
+
+### Binary and library environment exposure
+
+Aluminium scans installed package directories and discovers standard Unix layout directories recursively. It then regenerates `~/.aluminium/env` with exports for:
+
+| Package layout | Environment variables |
+|---|---|
+| `bin/`, `sbin/` | `PATH` |
+| `lib/`, `lib64/` | `LD_LIBRARY_PATH`, `DYLD_LIBRARY_PATH` |
+| `include/` | `CPATH`, `CPPFLAGS` |
+| `lib/pkgconfig/`, `lib64/pkgconfig/`, `share/pkgconfig/` | `PKG_CONFIG_PATH` |
+| Every package root | `CMAKE_PREFIX_PATH` |
+| `include/openssl/` | `OPENSSL_ROOT_DIR` |
+| `lib/`, `lib64/` | `LDFLAGS` |
+
+For example, an installed binary is normally available without copying or symlinking it:
+
+```text
+~/.aluminium/install/example/bin/example
+```
+
+After shell environment activation, it is reachable as:
+
+```bash
+example
+```
+
+The generated environment file also:
+
+- Adds the `al` alias
+- Preserves safe host variables such as `HOME`, `TERM`, `CC`, `CXX`, and compiler variables
+- Removes `/opt/homebrew` and `/home/linuxbrew` path components from inherited package-tool paths
+- Adds discovered SSL certificate files or directories to `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, and `SSL_CERT_DIR`
+- Appends paths to existing environment variables instead of replacing the host environment wholesale
+
+Installation calls `EnsureShellSourced`, which adds `source ~/.aluminium/env` to `~/.zshrc` for Zsh or `~/.bash_profile` for Bash when that source line is missing. The environment is generated automatically, but a new terminal or `source ~/.aluminium/env` is needed after installing or uninstalling a package.
+
+Build scripts receive the generated environment and, for forge packages, an additional `ALUMINIUM_INSTALL_DIR` variable. Scripts run through `/bin/bash` with the build or install workspace as the working directory.
+
+### Source build details
+
+The source fallback supports:
+
+- Git repositories
+- `git@`, `ssh://`, `git://`, and HTTP(S) source URLs
+- `.tar.gz`, `.tgz`, and `.tar` source archives
+- CMake, Make, Meson, and custom build systems
+
+Source downloads and archives are placed in a temporary build workspace under `~/.aluminium/build/<name>`. The workspace is removed after the build attempt. The CLI runs build scripts before install scripts and removes the generated `run_setup.sh` helper after each script.
+
+The server generates standard CMake, Make, and Meson scripts:
+
+- CMake builds with `cmake -B build` and installs with `cmake --install build`
+- Make configures with `../configure --prefix=...`, then builds and installs
+- Meson uses `meson setup`, `meson compile`, and `meson install`
+
+Normal CMake installs use `~/.aluminium/install/<name>`. The CMake install script also records `build/install_manifest.txt` for package-owned files.
+
+Custom build scripts are limited to 20,000 characters. Non-admin/non-dev users receive extra script checks that reject dangerous patterns such as `eval`, `exec`, sudo escalation, sensitive `/etc`, `/usr`, `/bin`, `/sbin`, `/lib`, and `/System` writes, and piping downloads directly into a shell. Dev or admin users are allowed unrestricted custom scripts by the server validation helper.
+
+### Uninstallation details
+
+Uninstallation:
+
+1. Verifies that the package exists and, if a version is supplied, matches the installed version.
+2. Checks installed packages for dependents.
+3. Refuses to uninstall a package that another installed package depends on unless `--force` is used.
+4. Fetches package metadata and runs the server-provided uninstall script when available.
+5. Removes `~/.aluminium/install/<name>` and `~/.aluminium/build/<name>`.
+6. Removes the package from `~/.aluminium/installed.json`.
+7. Regenerates `~/.aluminium/env`.
+
+Without `--force`, an explicit reverse dependency check prevents a broken installed set. The normal uninstall flow can run a package's uninstall script before removing its files.
+
 ## User and token commands
 
 Create a user:
