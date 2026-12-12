@@ -22,6 +22,16 @@ var alumUpdateCmd = &cobra.Command{
 	Use:   "update",
 	Short: "Update Aluminium CLI to the latest release and check all source servers",
 	Run: func(cmd *cobra.Command, args []string) {
+		executable, err := os.Executable()
+		if err != nil {
+			fmt.Printf("Error detecting executable path: %v\n", err)
+			os.Exit(1)
+		}
+		if isHomebrewManaged(executable) {
+			fmt.Println("Aluminium is managed by Homebrew. Run 'brew upgrade aluminium' instead.")
+			os.Exit(1)
+		}
+
 		cfg, err := config.LoadConfig()
 		if err != nil {
 			fmt.Printf("Error loading config: %v\n", err)
@@ -71,6 +81,10 @@ var alumUpdateCmd = &cobra.Command{
 
 		fmt.Println("\nAluminium CLI updated successfully.")
 	},
+}
+
+func isHomebrewManaged(executable string) bool {
+	return strings.Contains(executable, "/Cellar/") || strings.Contains(executable, "/homebrew/")
 }
 
 // ─── aluminium upgrade ───────────────────────────────────────────────────────

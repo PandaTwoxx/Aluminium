@@ -78,7 +78,8 @@ The CLI self-update command is:
 aluminium update
 ```
 
-It checks configured search servers and reruns the release installer.
+It checks configured search servers and reruns the release installer. If Aluminium
+was installed with Homebrew, update it with `brew upgrade aluminium` instead.
 
 ## Build the CLI from source
 
