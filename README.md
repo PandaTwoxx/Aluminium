@@ -1,3 +1,6 @@
+# Aluminium
+## The package manager for mostly reliable automation of replicable environments 
+
 # brew installation ish
 ```bash
 brew tap PandaTwoxx/Aluminium
