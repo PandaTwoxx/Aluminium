@@ -16,6 +16,8 @@ import (
 var forceInstallFlag bool
 var installOutputFlag string
 var installVerboseFlag bool
+var installOSFlag string
+var installArchFlag string
 
 var installCmd = &cobra.Command{
 	Use:   "install [package_spec...]",
@@ -27,6 +29,14 @@ var installCmd = &cobra.Command{
 		return nil
 	},
 	Run: func(cmd *cobra.Command, args []string) {
+		if installOSFlag != "" && installOSFlag != "linux" && installOSFlag != "darwin" && installOSFlag != "windows" {
+			fmt.Printf("Error: --os must be one of linux, darwin, windows (got %q)\n", installOSFlag)
+			os.Exit(1)
+		}
+		if installArchFlag != "" && installArchFlag != "amd64" && installArchFlag != "arm64" {
+			fmt.Printf("Error: --arch must be one of amd64, arm64 (got %q)\n", installArchFlag)
+			os.Exit(1)
+		}
 		cfg, err := config.LoadConfig()
 		if err != nil {
 			fmt.Printf("Error loading config: %v\n", err)
@@ -89,7 +99,7 @@ var installCmd = &cobra.Command{
 			}
 
 			fmt.Printf("Installing %s@%s from %s...\n", node.Name, node.Version, node.ServerURL)
-			err := install.InstallSinglePackage(node, api, cfg, installedState, installOutputFlag, installVerboseFlag)
+			err := install.InstallSinglePackage(node, api, cfg, installedState, installOutputFlag, installVerboseFlag, installOSFlag, installArchFlag)
 			if err != nil {
 				fmt.Printf("Failed to install package %s: %v\n", pkgName, err)
 				os.Exit(1)
@@ -105,5 +115,7 @@ func init() {
 	installCmd.Flags().BoolVarP(&forceInstallFlag, "force", "f", false, "Force reinstall even if package is already installed")
 	installCmd.Flags().StringVar(&installOutputFlag, "output", "", "Output directory for forge packages")
 	installCmd.Flags().BoolVar(&installVerboseFlag, "verbose", false, "Show full build and install command output")
+	installCmd.Flags().StringVar(&installOSFlag, "os", "", "Target OS for prebuilt binaries (linux, darwin, windows); defaults to this machine. Use --os linux on macOS to install Linux prebuilts")
+	installCmd.Flags().StringVar(&installArchFlag, "arch", "", "Target architecture for prebuilt binaries (amd64, arm64); defaults to this machine")
 	rootCmd.AddCommand(installCmd)
 }
