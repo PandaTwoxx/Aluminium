@@ -21,6 +21,8 @@ set interactive-shell-path /bin/sh
 set restart-policy always
 set name test
 set replicas 4
+set memory 2g
+set disk 10gb
 finalize`
 
 	spec, err := ParseACReader(strings.NewReader(input))
@@ -51,6 +53,12 @@ finalize`
 	}
 	if spec.Replicas != 4 {
 		t.Errorf("expected Replicas 4, got %d", spec.Replicas)
+	}
+	if spec.MemoryLimit != "2g" {
+		t.Errorf("expected MemoryLimit 2g, got %s", spec.MemoryLimit)
+	}
+	if spec.DiskLimit != "10gb" {
+		t.Errorf("expected DiskLimit 10gb, got %s", spec.DiskLimit)
 	}
 	if !spec.Finalized {
 		t.Errorf("expected Finalized true")
