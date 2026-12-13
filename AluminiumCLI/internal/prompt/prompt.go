@@ -126,6 +126,7 @@ func MainMenu() (string, error) {
 			huh.NewOption("Upgrade installed packages", "upgrade"),
 			huh.NewOption("List packages", "list"),
 			huh.NewOption("Package details", "get"),
+			huh.NewOption("Containers", "containers"),
 			huh.NewOption("Help", "help"),
 			huh.NewOption("Exit", "exit"),
 		).
