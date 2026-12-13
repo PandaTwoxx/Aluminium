@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 
 	"github.com/PandaTwoxx/Aluminium/internal/client"
 	"github.com/fatih/color"
@@ -76,7 +77,7 @@ func PublishContainer(spec *ContainerSpec, workDir string, server string, token 
 	_ = api.RegisterPackage(server, regPayload, token)
 
 	color.Cyan("Uploading container image payload to Aluminium server...\n")
-	err = api.UploadPrebuilt(server, spec.Name, version, spec.Name, tarPath, token)
+	err = api.UploadPrebuilt(server, spec.Name, version, spec.Name, tarPath, runtime.GOOS, runtime.GOARCH, token)
 	if err != nil {
 		return fmt.Errorf("failed to upload container image to Aluminium server: %w", err)
 	}
