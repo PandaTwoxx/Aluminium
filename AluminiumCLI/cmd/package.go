@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/PandaTwoxx/Aluminium/internal/client"
 	"github.com/PandaTwoxx/Aluminium/internal/config"
+	"github.com/PandaTwoxx/Aluminium/internal/graph"
 	"github.com/PandaTwoxx/Aluminium/internal/prompt"
 	"github.com/spf13/cobra"
 )
@@ -26,6 +28,8 @@ var (
 	pkgSourceDirFlag       string
 	pkgFileFlag            string
 	pkgOutputFlag          string
+	pkgOSFlag              string
+	pkgArchFlag            string
 )
 
 var packageCmd = &cobra.Command{
@@ -146,10 +150,10 @@ var packageListCmd = &cobra.Command{
 }
 
 var packageGetCmd = &cobra.Command{
-	Use:   "get",
-	Short: "Get details of a specific package",
+	Use:   "get [name@version]",
+	Short: "Get details of a specific package (version may be 'latest')",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, false, false); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, false, false, true); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -195,10 +199,10 @@ var packageGetCmd = &cobra.Command{
 }
 
 var packageEditCmd = &cobra.Command{
-	Use:   "edit",
+	Use:   "edit [name@version]",
 	Short: "Edit an existing package",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, false, false); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, false, false, true); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -264,7 +268,7 @@ var packageUploadCmd = &cobra.Command{
 	Use:   "upload-binary",
 	Short: "Upload a prebuilt binary archive (.tar.gz) for a package",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, true, false); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, true, false, false); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -280,7 +284,8 @@ var packageUploadCmd = &cobra.Command{
 		}
 
 		api := client.NewAPIClient()
-		err = api.UploadPrebuilt(server, pkgNameFlag, pkgVersionFlag, pkgNameFlag, pkgFileFlag, token)
+		osName, arch := targetPlatform()
+		err = api.UploadPrebuilt(server, pkgNameFlag, pkgVersionFlag, pkgNameFlag, pkgFileFlag, osName, arch, token)
 		if err != nil {
 			fmt.Printf("Error uploading prebuilt binary: %v\n", err)
 			os.Exit(1)
@@ -290,10 +295,10 @@ var packageUploadCmd = &cobra.Command{
 }
 
 var packageDownloadCmd = &cobra.Command{
-	Use:   "download-binary",
+	Use:   "download-binary [name@version]",
 	Short: "Download the prebuilt binary archive for a package",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, false, true); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, false, true, true); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -309,7 +314,8 @@ var packageDownloadCmd = &cobra.Command{
 		}
 
 		api := client.NewAPIClient()
-		stream, err := api.DownloadPrebuilt(server, pkgNameFlag, pkgVersionFlag, token)
+		osName, arch := targetPlatform()
+		stream, err := api.DownloadPrebuilt(server, pkgNameFlag, pkgVersionFlag, osName, arch, token)
 		if err != nil {
 			fmt.Printf("Error downloading prebuilt binary: %v\n", err)
 			os.Exit(1)
@@ -334,10 +340,10 @@ var packageDownloadCmd = &cobra.Command{
 }
 
 var packageDeleteBinaryCmd = &cobra.Command{
-	Use:   "delete-binary",
+	Use:   "delete-binary [name@version]",
 	Short: "Delete a prebuilt binary archive from the server",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, false, false); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, false, false, true); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -353,7 +359,8 @@ var packageDeleteBinaryCmd = &cobra.Command{
 		}
 
 		api := client.NewAPIClient()
-		err = api.DeletePrebuilt(server, pkgNameFlag, pkgVersionFlag, token)
+		osName, arch := targetPlatform()
+		err = api.DeletePrebuilt(server, pkgNameFlag, pkgVersionFlag, osName, arch, token)
 		if err != nil {
 			fmt.Printf("Error deleting prebuilt binary: %v\n", err)
 			os.Exit(1)
@@ -363,10 +370,10 @@ var packageDeleteBinaryCmd = &cobra.Command{
 }
 
 var packageDeleteCmd = &cobra.Command{
-	Use:   "delete",
+	Use:   "delete [name@version]",
 	Short: "Delete package metadata and registration from the server",
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := ensurePackageOperationInput(cmd, false, false); err != nil {
+		if err := ensurePackageOperationInput(cmd, args, false, false, true); err != nil {
 			fmt.Printf("Error: %v\n", err)
 			os.Exit(1)
 		}
@@ -391,10 +398,21 @@ var packageDeleteCmd = &cobra.Command{
 	},
 }
 
-func ensurePackageOperationInput(cmd *cobra.Command, needFile, needOutput bool) error {
+// ensurePackageOperationInput fills in the package name/version (and file or
+// output when required) from a positional name@version spec, flags, or
+// interactive prompts. When allowLatest is set, a bare package name or an
+// explicit "latest" version resolves to the newest registered version.
+func ensurePackageOperationInput(cmd *cobra.Command, args []string, needFile, needOutput, allowLatest bool) error {
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		return err
+	}
+	if len(args) > 0 && pkgNameFlag == "" {
+		name, version := graph.ParseSpec(args[0])
+		pkgNameFlag = name
+		if pkgVersionFlag == "" {
+			pkgVersionFlag = version
+		}
 	}
 	if prompt.IsInteractive(cmd, cfg) {
 		input, err := prompt.PackageOperation(prompt.PackageOperationInput{
@@ -406,8 +424,39 @@ func ensurePackageOperationInput(cmd *cobra.Command, needFile, needOutput bool) 
 		pkgNameFlag, pkgVersionFlag = input.Name, input.Version
 		pkgFileFlag, pkgOutputFlag = input.File, input.Output
 	}
+	if allowLatest && pkgNameFlag != "" && pkgVersionFlag == "" && len(args) > 0 {
+		pkgVersionFlag = "latest"
+	}
 	if pkgNameFlag == "" || pkgVersionFlag == "" {
 		return fmt.Errorf("--name and --version are required (or enable interactive mode)")
+	}
+	if pkgVersionFlag == "latest" {
+		if !allowLatest {
+			return fmt.Errorf("--version latest is not valid for this command; specify an exact version")
+		}
+		server, err := getServerURL(cmd)
+		if err != nil {
+			return err
+		}
+		token, err := getAuthToken(cmd, server)
+		if err != nil || token == "" {
+			return fmt.Errorf("not authenticated or token not provided for %s", server)
+		}
+		api := client.NewAPIClient()
+		pkgs, err := api.ListPackages(server, token)
+		if err != nil {
+			return err
+		}
+		latest := ""
+		for _, p := range pkgs {
+			if p.Name == pkgNameFlag && (latest == "" || graph.CompareVersions(p.Version, latest) > 0) {
+				latest = p.Version
+			}
+		}
+		if latest == "" {
+			return fmt.Errorf("package %s not found on server %s", pkgNameFlag, server)
+		}
+		pkgVersionFlag = latest
 	}
 	if needFile && pkgFileFlag == "" {
 		return fmt.Errorf("--file is required (or enable interactive mode)")
@@ -460,17 +509,23 @@ func init() {
 	packageUploadCmd.Flags().StringVar(&pkgNameFlag, "name", "", "Package name")
 	packageUploadCmd.Flags().StringVar(&pkgVersionFlag, "version", "", "Package version")
 	packageUploadCmd.Flags().StringVar(&pkgFileFlag, "file", "", "Path to prebuilt tarball (.tar.gz)")
+	packageUploadCmd.Flags().StringVar(&pkgOSFlag, "os", "", "Target OS the prebuilt was built for (linux, darwin, windows); defaults to this machine")
+	packageUploadCmd.Flags().StringVar(&pkgArchFlag, "arch", "", "Target architecture the prebuilt was built for (amd64, arm64); defaults to this machine")
 	packageCmd.AddCommand(packageUploadCmd)
 
 	// Download flags
 	packageDownloadCmd.Flags().StringVar(&pkgNameFlag, "name", "", "Package name")
 	packageDownloadCmd.Flags().StringVar(&pkgVersionFlag, "version", "", "Package version")
 	packageDownloadCmd.Flags().StringVar(&pkgOutputFlag, "output", "", "Destination file path (.tar.gz)")
+	packageDownloadCmd.Flags().StringVar(&pkgOSFlag, "os", "", "Target OS for the prebuilt binary (linux, darwin, windows); defaults to this machine")
+	packageDownloadCmd.Flags().StringVar(&pkgArchFlag, "arch", "", "Target architecture for the prebuilt binary (amd64, arm64); defaults to this machine")
 	packageCmd.AddCommand(packageDownloadCmd)
 
 	// Delete binary flags
 	packageDeleteBinaryCmd.Flags().StringVar(&pkgNameFlag, "name", "", "Package name")
 	packageDeleteBinaryCmd.Flags().StringVar(&pkgVersionFlag, "version", "", "Package version")
+	packageDeleteBinaryCmd.Flags().StringVar(&pkgOSFlag, "os", "", "Target OS of the prebuilt binary to delete (linux, darwin, windows); defaults to this machine")
+	packageDeleteBinaryCmd.Flags().StringVar(&pkgArchFlag, "arch", "", "Target architecture of the prebuilt binary to delete (amd64, arm64); defaults to this machine")
 	packageCmd.AddCommand(packageDeleteBinaryCmd)
 
 	// Delete package flags
