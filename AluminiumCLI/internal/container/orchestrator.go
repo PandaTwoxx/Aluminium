@@ -321,3 +321,17 @@ func ExecContainer(nameOrID string, cmdArgs []string, interactive bool, tty bool
 
 	return cmd.Run()
 }
+
+// resourceLimitArgs returns nerdctl flags for the spec's RAM and disk
+// limits. Disk limits use --storage-opt size, which requires a
+// quota-capable snapshotter (e.g. overlayfs with project quotas).
+func resourceLimitArgs(spec *ContainerSpec) []string {
+	var args []string
+	if spec.MemoryLimit != "" {
+		args = append(args, fmt.Sprintf("--memory=%s", spec.MemoryLimit))
+	}
+	if spec.DiskLimit != "" {
+		args = append(args, "--storage-opt", fmt.Sprintf("size=%s", spec.DiskLimit))
+	}
+	return args
+}
