@@ -178,3 +178,15 @@ func ParseACReader(r io.Reader) (*ContainerSpec, error) {
 
 	return spec, nil
 }
+
+var sizeLimitPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?(b|k|kb|m|mb|g|gb|t|tb)?$`)
+
+// parseSizeLimit validates a size such as 512m, 2g, or 10gb and returns it
+// normalized to lowercase for nerdctl's --memory/--storage-opt flags.
+func parseSizeLimit(raw string) (string, error) {
+	size := strings.ToLower(strings.TrimSpace(raw))
+	if !sizeLimitPattern.MatchString(size) {
+		return "", fmt.Errorf("expected a size like 512m, 2g, or 10gb")
+	}
+	return size, nil
+}
