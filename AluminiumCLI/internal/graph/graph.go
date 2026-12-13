@@ -100,6 +100,9 @@ func ResolveGraph(targets []string, cfg *config.Config, api *client.APIClient) (
 	var resolve func(spec string) error
 	resolve = func(spec string) error {
 		name, version := ParseSpec(spec)
+		if version == "latest" {
+			version = ""
+		}
 		if _, exists := g[name]; exists {
 			return nil
 		}
