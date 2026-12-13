@@ -535,3 +535,16 @@ func init() {
 
 	rootCmd.AddCommand(packageCmd)
 }
+
+// targetPlatform returns the --os/--arch flag values, defaulting to this
+// machine's platform.
+func targetPlatform() (string, string) {
+	osName, arch := pkgOSFlag, pkgArchFlag
+	if osName == "" {
+		osName = runtime.GOOS
+	}
+	if arch == "" {
+		arch = runtime.GOARCH
+	}
+	return osName, arch
+}
