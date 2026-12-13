@@ -71,7 +71,7 @@ spec:
     spec:
       containers:
         - name: aluminium-server
-          image: ghcr.io/pandatwoxx/aluminium/aluminium-server:9cffb032e47e0849fb2e11d7e0586f265a13479e
+          image: ghcr.io/pandatwoxx/aluminium/aluminium-server:91c93738ee90396567c420f88287b71d723b1764
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
