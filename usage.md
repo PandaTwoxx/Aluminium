@@ -107,9 +107,12 @@ cd AluminiumCLI
 go run ./cmd/aluminium --help
 ```
 
+Running `aluminium` with no parameters opens the interactive view (install, upgrade, list, package details) when attached to a terminal; interactive mode defaults to on for bare invocations. Pass `--no-interactive` to print help instead. Scripts and other non-terminal invocations still print help.
+
 The root binary supports:
 
 ```bash
+aluminium
 aluminium --version
 aluminium -v
 aluminium --interactive
@@ -165,6 +168,9 @@ aluminium install curl@8.0.0 openssl@3.0.0
 aluminium install curl --force
 aluminium install curl --output /custom/prefix
 aluminium install curl --verbose
+aluminium install curl@latest
+aluminium install --os linux curl
+aluminium install --os linux --arch arm64 curl
 
 aluminium upgrade
 aluminium upgrade curl openssl
@@ -175,7 +181,7 @@ aluminium uninstall curl@8.0.0
 aluminium uninstall curl --force
 ```
 
-Package specs use `name@version`, as in `curl@8.0.0`. Version-less specs request the latest suitable package. Installation resolves dependencies across `config.search_servers`, performs a topological sort, and skips an already installed matching version unless `--force` is used.
+Package specs use `name@version`, as in `curl@8.0.0`. Version-less specs and explicit `@latest` specs (as in `curl@latest`) request the latest suitable package. The `--os` and `--arch` install flags select prebuilt binaries built for another platform, for example installing Linux prebuilts on macOS with `aluminium install --os linux curl`; they default to the current machine, and the source-build fallback still produces a binary for the current machine. Installation resolves dependencies across `config.search_servers`, performs a topological sort, and skips an already installed matching version unless `--force` is used.
 
 ### Package build systems
 
@@ -227,6 +233,8 @@ Example installed state:
 An empty `installDir` means the normal package location is `~/.aluminium/install/<name>`. Forge packages store their absolute user-selected `--output` directory in `installDir`.
 
 ### Prebuilt binaries
+
+Prebuilt binaries are tagged with the target OS and architecture they were built for, so Linux, macOS, amd64, and arm64 archives for the same package version coexist on the server. Uploads tag the current machine by default; pass `--os`/`--arch` to `package upload-binary` when uploading an archive built for another platform. Downloads and installs request the current machine's platform by default, or the `--os`/`--arch` target when given, and fall back to a legacy untagged archive when no platform-tagged archive exists.
 
 A prebuilt package archive is extracted into the package's install directory. Before extraction, the CLI creates the destination and removes an existing copy for the same package.
 
@@ -419,9 +427,13 @@ Other package operations:
 ```bash
 aluminium package list
 aluminium package get --name example --version 1.0.0
+aluminium package get example@latest
+aluminium package get --name example --version latest
 aluminium package edit --name example --version 1.0.0
 aluminium package upload-binary --name example --version 1.0.0 --file ./example.tar.gz
+aluminium package upload-binary --name example --version 1.0.0 --os linux --arch arm64 --file ./example-linux-arm64.tar.gz
 aluminium package download-binary --name example --version 1.0.0 --output ./example.tar.gz
+aluminium package download-binary example@latest --os linux --output ./example.tar.gz
 aluminium package delete-binary --name example --version 1.0.0
 aluminium package delete --name example --version 1.0.0
 ```
