@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/PandaTwoxx/Aluminium"
+	"github.com/PandaTwoxx/Aluminium/internal/container"
 	"github.com/PandaTwoxx/Aluminium/internal/prompt"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -47,9 +48,39 @@ func runInteractiveView(cmd *cobra.Command) {
 			packageListCmd.Run(packageListCmd, nil)
 		case "get":
 			packageGetCmd.Run(packageGetCmd, nil)
+		case "containers":
+			runContainerMenu()
 		case "help":
 			cmd.Help()
 			return
+		default:
+			return
+		}
+	}
+}
+
+// runContainerMenu is the containers submenu of the interactive view,
+// including container tools setup (colima/nerdctl via container-tools).
+func runContainerMenu() {
+	for {
+		choice, err := prompt.ContainerMenu()
+		if err != nil {
+			return
+		}
+		switch choice {
+		case "launch":
+			containerLaunchSubCmd.Run(containerLaunchSubCmd, nil)
+		case "ps":
+			containerPsCmd.Run(containerPsCmd, nil)
+		case "publish":
+			containerPublishSubCmd.Run(containerPublishSubCmd, nil)
+		case "setup":
+			if err := container.EnsureContainerTools(); err == nil {
+				color.Green("Container tools are already set up.\n")
+			} else {
+				color.Cyan("Setting up container tools...\n")
+				installCmd.Run(installCmd, []string{"container-tools"})
+			}
 		default:
 			return
 		}
