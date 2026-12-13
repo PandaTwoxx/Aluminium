@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -140,6 +141,28 @@ func ParseACReader(r io.Reader) (*ContainerSpec, error) {
 				return nil, fmt.Errorf("line %d: invalid replicas number '%s': %w", lineNumber, parts[2], err)
 			}
 			spec.Replicas = n
+
+		case strings.HasPrefix(line, "set memory") || strings.HasPrefix(line, "set ram"):
+			parts := strings.Fields(line)
+			if len(parts) < 3 {
+				return nil, fmt.Errorf("line %d: invalid 'set memory' directive: expected 'set memory <size>' (e.g. 512m, 2g)", lineNumber)
+			}
+			size, err := parseSizeLimit(parts[2])
+			if err != nil {
+				return nil, fmt.Errorf("line %d: invalid memory limit '%s': %w", lineNumber, parts[2], err)
+			}
+			spec.MemoryLimit = size
+
+		case strings.HasPrefix(line, "set disk") || strings.HasPrefix(line, "set storage"):
+			parts := strings.Fields(line)
+			if len(parts) < 3 {
+				return nil, fmt.Errorf("line %d: invalid 'set disk' directive: expected 'set disk <size>' (e.g. 10g, 512m)", lineNumber)
+			}
+			size, err := parseSizeLimit(parts[2])
+			if err != nil {
+				return nil, fmt.Errorf("line %d: invalid disk limit '%s': %w", lineNumber, parts[2], err)
+			}
+			spec.DiskLimit = size
 
 		case line == "finalize":
 			spec.Finalized = true
