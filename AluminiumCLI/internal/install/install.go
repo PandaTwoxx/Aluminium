@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/PandaTwoxx/Aluminium/internal/client"
@@ -855,7 +856,7 @@ func (p *buildProgress) fail(index int) {
 	p.render()
 }
 
-func InstallSinglePackage(node *graph.Node, api *client.APIClient, cfg *config.Config, state *InstalledState, outputDir string, verbose bool) error {
+func InstallSinglePackage(node *graph.Node, api *client.APIClient, cfg *config.Config, state *InstalledState, outputDir string, verbose bool, targetOS, targetArch string) error {
 	configDir, err := config.GetConfigDir()
 	if err != nil {
 		return err
@@ -874,10 +875,17 @@ func InstallSinglePackage(node *graph.Node, api *client.APIClient, cfg *config.C
 		}
 	}
 
+	if targetOS == "" {
+		targetOS = runtime.GOOS
+	}
+	if targetArch == "" {
+		targetArch = runtime.GOARCH
+	}
+
 	// Step 1: Try prebuilt
-	fmt.Printf("Attempting to download prebuilt binary for %s@%s...\n", node.Name, node.Version)
+	fmt.Printf("Attempting to download prebuilt binary for %s@%s (%s/%s)...\n", node.Name, node.Version, targetOS, targetArch)
 	token := cfg.Servers[node.ServerURL].Token
-	stream, err := api.DownloadPrebuilt(node.ServerURL, node.Name, node.Version, token)
+	stream, err := api.DownloadPrebuilt(node.ServerURL, node.Name, node.Version, targetOS, targetArch, token)
 	if err == nil && stream != nil {
 		defer stream.Close()
 		fmt.Printf("Extracting prebuilt binary to %s...\n", destDir)
@@ -911,6 +919,9 @@ func InstallSinglePackage(node *graph.Node, api *client.APIClient, cfg *config.C
 
 	// Step 2: Fallback to Build from Source
 	fmt.Printf("Prebuilt binary download failed or is not available for %s@%s. (Error: %v)\n", node.Name, node.Version, err)
+	if targetOS != runtime.GOOS || targetArch != runtime.GOARCH {
+		fmt.Printf("Note: no %s/%s prebuilt available; building from source produces a %s/%s binary.\n", targetOS, targetArch, runtime.GOOS, runtime.GOARCH)
+	}
 	if node.BuildSetup == nil {
 		return fmt.Errorf("no prebuilt binary or build script available for package %s", node.Name)
 	}
