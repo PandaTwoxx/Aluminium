@@ -517,7 +517,11 @@ Supported directives:
 - `set restart-policy <policy>`
 - `set name <name>`
 - `set replicas <number>`
+- `set memory <size>` (alias `set ram`; e.g. `512m`, `2g`)
+- `set disk <size>` (alias `set storage`; e.g. `10g`, `512m`)
 - `finalize`
+
+Memory limits are passed to nerdctl as `--memory`; disk limits as `--storage-opt size=...`, which requires a quota-capable snapshotter.
 
 Launch a setup document with:
 
