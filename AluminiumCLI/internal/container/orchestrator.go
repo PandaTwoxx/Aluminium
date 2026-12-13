@@ -59,6 +59,7 @@ func LaunchContainer(spec *ContainerSpec, imageTag string) error {
 		if restartPolicy != "no" {
 			args = append(args, fmt.Sprintf("--restart=%s", restartPolicy))
 		}
+		args = append(args, resourceLimitArgs(spec)...)
 		args = append(args, imageTag, shellPath)
 
 		cmd := exec.Command(nerdctlBin, args...)
@@ -87,6 +88,7 @@ func LaunchContainer(spec *ContainerSpec, imageTag string) error {
 		if restartPolicy != "no" {
 			args = append(args, fmt.Sprintf("--restart=%s", restartPolicy))
 		}
+		args = append(args, resourceLimitArgs(spec)...)
 		args = append(args, imageTag)
 
 		cmd := exec.Command(nerdctlBin, args...)
