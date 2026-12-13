@@ -134,3 +134,21 @@ func MainMenu() (string, error) {
 		Run()
 	return choice, err
 }
+
+// ContainerMenu shows the container tools submenu of the interactive view.
+func ContainerMenu() (string, error) {
+	choice := "launch"
+	err := huh.NewSelect[string]().
+		Title("Containers").
+		Description("Manage containers with nerdctl and colima.").
+		Options(
+			huh.NewOption("Launch container", "launch"),
+			huh.NewOption("List containers", "ps"),
+			huh.NewOption("Publish container", "publish"),
+			huh.NewOption("Set up container tools", "setup"),
+			huh.NewOption("Back", "back"),
+		).
+		Value(&choice).
+		Run()
+	return choice, err
+}
