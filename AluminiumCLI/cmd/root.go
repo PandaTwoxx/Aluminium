@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/PandaTwoxx/Aluminium"
+	"github.com/PandaTwoxx/Aluminium/internal/prompt"
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
 )
@@ -20,8 +21,39 @@ var rootCmd = &cobra.Command{
 			color.Cyan("Aluminium version %s\n", version)
 			return
 		}
+		if len(args) == 0 && prompt.InteractiveByDefault(cmd) {
+			runInteractiveView(cmd)
+			return
+		}
 		cmd.Help()
 	},
+}
+
+// runInteractiveView is the default view for a bare `aluminium` invocation:
+// interactive mode defaults to on when no parameters are given.
+func runInteractiveView(cmd *cobra.Command) {
+	_ = cmd.Root().PersistentFlags().Set("interactive", "true")
+	for {
+		choice, err := prompt.MainMenu()
+		if err != nil {
+			return
+		}
+		switch choice {
+		case "install":
+			installCmd.Run(installCmd, nil)
+		case "upgrade":
+			alumUpgradeCmd.Run(alumUpgradeCmd, nil)
+		case "list":
+			packageListCmd.Run(packageListCmd, nil)
+		case "get":
+			packageGetCmd.Run(packageGetCmd, nil)
+		case "help":
+			cmd.Help()
+			return
+		default:
+			return
+		}
+	}
 }
 
 func Execute() {
