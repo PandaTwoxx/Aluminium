@@ -19,6 +19,8 @@ type ContainerSpec struct {
 	RestartPolicy        string      `json:"restart_policy"`
 	Name                 string      `json:"name"`
 	Replicas             int         `json:"replicas"`
+	MemoryLimit          string      `json:"memory_limit,omitempty"`
+	DiskLimit            string      `json:"disk_limit,omitempty"`
 	Finalized            bool        `json:"finalized"`
 }
 
