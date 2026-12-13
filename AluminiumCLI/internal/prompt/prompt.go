@@ -114,3 +114,22 @@ func requiredValue(label string) func(string) error {
 		return nil
 	}
 }
+
+// MainMenu shows the top-level interactive view and returns the chosen action.
+func MainMenu() (string, error) {
+	choice := "install"
+	err := huh.NewSelect[string]().
+		Title("Aluminium").
+		Description("What would you like to do?").
+		Options(
+			huh.NewOption("Install packages", "install"),
+			huh.NewOption("Upgrade installed packages", "upgrade"),
+			huh.NewOption("List packages", "list"),
+			huh.NewOption("Package details", "get"),
+			huh.NewOption("Help", "help"),
+			huh.NewOption("Exit", "exit"),
+		).
+		Value(&choice).
+		Run()
+	return choice, err
+}
