@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/PandaTwoxx/Aluminium/internal/client"
@@ -29,7 +30,7 @@ func PullContainer(nameOrImage string, source string, server string, token strin
 	if source == "aluminium" {
 		color.Cyan("Pulling container '%s@%s' from Aluminium server (%s)...\n", pkgName, version, server)
 
-		stream, err := api.DownloadPrebuilt(server, pkgName, version, token)
+		stream, err := api.DownloadPrebuilt(server, pkgName, version, runtime.GOOS, runtime.GOARCH, token)
 		if err != nil {
 			return fmt.Errorf("failed to download container from Aluminium server: %w", err)
 		}
