@@ -37,3 +37,19 @@ func FromConfig(cfg *config.Config) bool {
 func isTerminal() bool {
 	return term.IsTerminal(int(os.Stdin.Fd()))
 }
+
+// InteractiveByDefault reports whether a bare invocation (no parameters)
+// should open the interactive view. It requires a TTY and honors
+// --no-interactive, but unlike IsInteractive it does not require the config
+// opt-in: interactive defaults to on when no parameters are given.
+func InteractiveByDefault(cmd *cobra.Command) bool {
+	if !isTerminal() {
+		return false
+	}
+	if root := cmd.Root(); root != nil {
+		if noInteractive, _ := root.PersistentFlags().GetBool("no-interactive"); noInteractive {
+			return false
+		}
+	}
+	return true
+}
