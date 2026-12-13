@@ -438,11 +438,15 @@ app.post('/api/uploadPrebuilt', async (req: Request, res: Response, next: NextFu
       }
 
       // --- CRITICAL CHANGE: Move body-dependent logic INSIDE the callback ---
-      const { name, version, packageName } = req.body;
+      const { name, version, packageName, os: targetOS, arch: targetArch } = req.body;
       const file = req.file;
 
       if (!name || !version || !file || !packageName) {
         return res.status(400).json({ error: 'Missing package identifier metadata or binary file payload.' });
+      }
+
+      if ((targetOS && !/^[a-z0-9]+$/.test(targetOS)) || (targetArch && !/^[a-z0-9]+$/.test(targetArch))) {
+        return res.status(400).json({ error: 'Invalid target os/arch.' });
       }
 
       const existingPackage = await client.db(DB_NAME).collection<Package>('packages').findOne({
@@ -463,9 +467,24 @@ app.post('/api/uploadPrebuilt', async (req: Request, res: Response, next: NextFu
         return res.status(403).json({ error: 'You do not have permission to upload binaries for this package.' });
       }
 
-      // GridFS upload logic stays here...
-      const metadata = { name, version };
-      const bucketFilename = `${name}@${version}.tar.gz`;
+      // Tag the prebuilt with its target platform so per-platform
+      // binaries coexist; uploads without os/arch stay untagged (legacy).
+      const metadata: Record<string, string> = { name, version };
+      if (targetOS) metadata.os = targetOS;
+      if (targetArch) metadata.arch = targetArch;
+      const platformSuffix = targetOS && targetArch ? `-${targetOS}-${targetArch}` : '';
+      const bucketFilename = `${name}@${version}${platformSuffix}.tar.gz`;
+
+      // Replace any existing prebuilt for the same package and platform.
+      const existingFile = await client.db(DB_NAME).collection('packages.files').findOne({
+        'metadata.name': name,
+        'metadata.version': version,
+        ...(targetOS ? { 'metadata.os': targetOS } : { 'metadata.os': { $exists: false } }),
+        ...(targetArch ? { 'metadata.arch': targetArch } : { 'metadata.arch': { $exists: false } }),
+      });
+      if (existingFile) {
+        await bucket.delete(existingFile._id);
+      }
       const uploadStream = bucket.openUploadStream(bucketFilename, { metadata });
 
       const readableFileStream = new Readable();
@@ -513,16 +532,34 @@ app.post('/api/downloadPrebuilt', async (req: Request, res: Response, next: Next
       return res.status(403).json({ error: 'Insufficient permissions to download prebuilt binaries.' });
     }
 
-    const { name, version } = req.body;
+    const { name, version, os: targetOS, arch: targetArch } = req.body;
     if (!name || !version) {
       return res.status(400).json({ error: 'Missing package identifier metadata.' });
     }
 
     const filesCollection = client.db(DB_NAME).collection('packages.files');
-    const matchedPackage = await filesCollection.findOne({
-      'metadata.name': name,
-      'metadata.version': version
-    });
+    let matchedPackage: any = null;
+    if (targetOS && targetArch) {
+      matchedPackage = await filesCollection.findOne({
+        'metadata.name': name,
+        'metadata.version': version,
+        'metadata.os': targetOS,
+        'metadata.arch': targetArch
+      });
+      if (!matchedPackage) {
+        // Fall back to a legacy prebuilt uploaded without platform tags.
+        matchedPackage = await filesCollection.findOne({
+          'metadata.name': name,
+          'metadata.version': version,
+          'metadata.os': { $exists: false }
+        });
+      }
+    } else {
+      matchedPackage = await filesCollection.findOne({
+        'metadata.name': name,
+        'metadata.version': version
+      });
+    }
     if (!matchedPackage) {
       return res.status(404).json({ error: 'No prebuilt binary matches your execution environment configuration.' });
     }
@@ -571,16 +608,34 @@ app.post('/api/deletePrebuilt', async (req: Request, res: Response, next: NextFu
       return res.status(403).json({ error: 'Insufficient permissions to delete prebuilt binaries.' });
     }
 
-    const { name, version } = req.body;
+    const { name, version, os: targetOS, arch: targetArch } = req.body;
     if (!name || !version) {
       return res.status(400).json({ error: 'Missing package identifier metadata.' });
     }
 
     const filesCollection = client.db(DB_NAME).collection('packages.files');
-    const matchedPackage = await filesCollection.findOne({
-      'metadata.name': name,
-      'metadata.version': version
-    });
+    let matchedPackage: any = null;
+    if (targetOS && targetArch) {
+      matchedPackage = await filesCollection.findOne({
+        'metadata.name': name,
+        'metadata.version': version,
+        'metadata.os': targetOS,
+        'metadata.arch': targetArch
+      });
+      if (!matchedPackage) {
+        // Fall back to a legacy prebuilt uploaded without platform tags.
+        matchedPackage = await filesCollection.findOne({
+          'metadata.name': name,
+          'metadata.version': version,
+          'metadata.os': { $exists: false }
+        });
+      }
+    } else {
+      matchedPackage = await filesCollection.findOne({
+        'metadata.name': name,
+        'metadata.version': version
+      });
+    }
     if (!matchedPackage) {
       return res.status(404).json({ error: 'No prebuilt binary matches your execution environment configuration.' });
     }
