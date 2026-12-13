@@ -299,7 +299,7 @@ func (c *APIClient) GetPackage(server, name, version, token string) (*Package, e
 	return &resp.Package, nil
 }
 
-func (c *APIClient) UploadPrebuilt(server, name, version, packageName, filePath, token string) error {
+func (c *APIClient) UploadPrebuilt(server, name, version, packageName, filePath, osName, arch, token string) error {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return err
@@ -320,6 +320,12 @@ func (c *APIClient) UploadPrebuilt(server, name, version, packageName, filePath,
 	_ = writer.WriteField("name", name)
 	_ = writer.WriteField("version", version)
 	_ = writer.WriteField("packageName", packageName)
+	if osName != "" {
+		_ = writer.WriteField("os", osName)
+	}
+	if arch != "" {
+		_ = writer.WriteField("arch", arch)
+	}
 
 	err = writer.Close()
 	if err != nil {
@@ -359,10 +365,16 @@ func (c *APIClient) UploadPrebuilt(server, name, version, packageName, filePath,
 	return nil
 }
 
-func (c *APIClient) DownloadPrebuilt(server, name, version, token string) (io.ReadCloser, error) {
+func (c *APIClient) DownloadPrebuilt(server, name, version, osName, arch, token string) (io.ReadCloser, error) {
 	payload := map[string]string{
 		"name":    name,
 		"version": version,
+	}
+	if osName != "" {
+		payload["os"] = osName
+	}
+	if arch != "" {
+		payload["arch"] = arch
 	}
 
 	jsonBytes, err := json.Marshal(payload)
@@ -402,10 +414,16 @@ func (c *APIClient) DownloadPrebuilt(server, name, version, token string) (io.Re
 	return resp.Body, nil
 }
 
-func (c *APIClient) DeletePrebuilt(server, name, version, token string) error {
+func (c *APIClient) DeletePrebuilt(server, name, version, osName, arch, token string) error {
 	payload := map[string]string{
 		"name":    name,
 		"version": version,
+	}
+	if osName != "" {
+		payload["os"] = osName
+	}
+	if arch != "" {
+		payload["arch"] = arch
 	}
 	_, err := c.do("POST", server, "/api/deletePrebuilt", payload, token)
 	return err
