@@ -2,6 +2,8 @@ package client
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -299,7 +302,18 @@ func (c *APIClient) GetPackage(server, name, version, token string) (*Package, e
 	return &resp.Package, nil
 }
 
+// prebuiltChunkSize keeps each upload request under common proxy
+// request-size limits (e.g. Cloudflare's ~100 MB cap).
+const prebuiltChunkSize = 64 * 1024 * 1024
+
 func (c *APIClient) UploadPrebuilt(server, name, version, packageName, filePath, osName, arch, token string) error {
+	info, err := os.Stat(filePath)
+	if err != nil {
+		return err
+	}
+	if info.Size() > prebuiltChunkSize {
+		return c.uploadPrebuiltChunked(server, name, version, packageName, filePath, osName, arch, token, info.Size())
+	}
 	file, err := os.Open(filePath)
 	if err != nil {
 		return err
