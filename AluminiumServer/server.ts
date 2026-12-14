@@ -508,6 +508,163 @@ app.post('/api/uploadPrebuilt', async (req: Request, res: Response, next: NextFu
   }
 });
 
+// Chunked prebuilt uploads: large archives are split client-side into
+// pieces under proxy request-size limits, stored in a staging bucket, then
+// stitched into the packages bucket by /api/completePrebuiltUpload.
+async function authenticateUploader(req: Request, res: Response): Promise<{ user: User; token: Token } | null> {
+  const authHeader = req.headers['authorization'];
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Malformed or missing authorization header.' });
+    return null;
+  }
+  const tokenValue = authHeader.substring(7);
+  if (!tokenValue) {
+    res.status(400).json({ error: 'Missing authorization token.' });
+    return null;
+  }
+  const hashedValue = crypto.createHash('sha256').update(tokenValue).digest('hex');
+  const users = client.db(DB_NAME).collection<User>('users');
+  const user = await users.findOne({ 'tokens.hashedValue': hashedValue });
+  if (!user) {
+    res.status(404).json({ error: 'Token not found or invalid.' });
+    return null;
+  }
+  const token = user.tokens.find(t => t.hashedValue === hashedValue);
+  if (!token) {
+    res.status(404).json({ error: 'Token not found.' });
+    return null;
+  }
+  if (!hasScope(user.scopes, token.scopes, 'write')) {
+    res.status(403).json({ error: 'Insufficient permissions to upload prebuilt binaries.' });
+    return null;
+  }
+  return { user, token };
+}
+
+async function checkPackageUploadPermission(res: Response, user: User, packageName: string, version: string): Promise<boolean> {
+  const existingPackage = await client.db(DB_NAME).collection<Package>('packages').findOne({ name: packageName, version });
+  if (!existingPackage) {
+    res.status(404).json({ error: 'No package matches the provided packageName.' });
+    return false;
+  }
+  if (!existingPackage.owner.equals(user._id!) && !user.scopes.includes('admin')) {
+    res.status(403).json({ error: 'You do not have permission to upload binaries for this package.' });
+    return false;
+  }
+  return true;
+}
+
+app.post('/api/uploadPrebuiltChunk', async (req: Request, res: Response, next: NextFunction): Promise<any> => {
+  try {
+    const auth = await authenticateUploader(req, res);
+    if (!auth) return;
+    const chunkUpload = multer({
+      storage: multer.memoryStorage(),
+      limits: { fileSize: 95 * 1024 * 1024 }
+    }).single('package');
+    chunkUpload(req, res, async (err) => {
+      if (err) {
+        return res.status(400).json({ error: err.message });
+      }
+      const { name, version, packageName, os: targetOS, arch: targetArch, uploadId, chunkIndex, totalChunks } = req.body;
+      const file = req.file;
+      const index = parseInt(chunkIndex, 10);
+      const total = parseInt(totalChunks, 10);
+      if (!name || !version || !file || !packageName || !uploadId || !/^[a-zA-Z0-9-]{8,64}$/.test(uploadId) ||
+          Number.isNaN(index) || Number.isNaN(total) || index < 0 || total < 1 || index >= total) {
+        return res.status(400).json({ error: 'Missing or invalid chunk upload metadata.' });
+      }
+      if ((targetOS && !/^[a-z0-9]+$/.test(targetOS)) || (targetArch && !/^[a-z0-9]+$/.test(targetArch))) {
+        return res.status(400).json({ error: 'Invalid target os/arch.' });
+      }
+      if (!(await checkPackageUploadPermission(res, auth.user, packageName, version))) return;
+      const chunkBucket = new GridFSBucket(client.db(DB_NAME), { bucketName: 'prebuiltChunks' });
+      const existing = await client.db(DB_NAME).collection('prebuiltChunks.files').findOne({
+        'metadata.uploadId': uploadId,
+        'metadata.chunkIndex': index,
+      });
+      if (existing) {
+        await chunkBucket.delete(existing._id);
+      }
+      const metadata: Record<string, any> = { uploadId, chunkIndex: index, totalChunks: total, name, version };
+      if (targetOS) metadata.os = targetOS;
+      if (targetArch) metadata.arch = targetArch;
+      const uploadStream = chunkBucket.openUploadStream(`${uploadId}-${index}`, { metadata });
+      const readable = new Readable();
+      readable.push(file.buffer);
+      readable.push(null);
+      readable.pipe(uploadStream)
+        .on('error', () => res.status(500).json({ error: 'Chunk persist failed.' }))
+        .on('finish', () => res.status(201).json({ message: `Chunk ${index + 1}/${total} stored.`, chunkIndex: index }));
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/completePrebuiltUpload', async (req: Request, res: Response, next: NextFunction): Promise<any> => {
+  try {
+    const auth = await authenticateUploader(req, res);
+    if (!auth) return;
+    const { name, version, packageName, os: targetOS, arch: targetArch, uploadId, totalChunks } = req.body;
+    const total = parseInt(totalChunks, 10);
+    if (!name || !version || !packageName || !uploadId || Number.isNaN(total) || total < 1) {
+      return res.status(400).json({ error: 'Missing or invalid completion metadata.' });
+    }
+    if (!(await checkPackageUploadPermission(res, auth.user, packageName, version))) return;
+    const chunkFiles = await client.db(DB_NAME).collection('prebuiltChunks.files')
+      .find({ 'metadata.uploadId': uploadId })
+      .sort({ 'metadata.chunkIndex': 1 })
+      .toArray();
+    if (chunkFiles.length !== total) {
+      return res.status(400).json({ error: `Expected ${total} chunks, found ${chunkFiles.length}.` });
+    }
+    for (let i = 0; i < total; i++) {
+      if (chunkFiles[i].metadata.chunkIndex !== i) {
+        return res.status(400).json({ error: `Missing chunk ${i}.` });
+      }
+    }
+    const metadata: Record<string, string> = { name, version };
+    if (targetOS) metadata.os = targetOS;
+    if (targetArch) metadata.arch = targetArch;
+    const platformSuffix = targetOS && targetArch ? `-${targetOS}-${targetArch}` : '';
+    const bucketFilename = `${name}@${version}${platformSuffix}.tar.gz`;
+    const existingFile = await client.db(DB_NAME).collection('packages.files').findOne({
+      'metadata.name': name,
+      'metadata.version': version,
+      ...(targetOS ? { 'metadata.os': targetOS } : { 'metadata.os': { $exists: false } }),
+      ...(targetArch ? { 'metadata.arch': targetArch } : { 'metadata.arch': { $exists: false } }),
+    });
+    if (existingFile) {
+      await bucket.delete(existingFile._id);
+    }
+    const chunkBucket = new GridFSBucket(client.db(DB_NAME), { bucketName: 'prebuiltChunks' });
+    const uploadStream = bucket.openUploadStream(bucketFilename, { metadata });
+    for (const chunkFile of chunkFiles) {
+      await new Promise<void>((resolve, reject) => {
+        const download = chunkBucket.openDownloadStream(chunkFile._id);
+        download.on('data', (data) => uploadStream.write(data));
+        download.on('end', () => resolve());
+        download.on('error', reject);
+      });
+    }
+    await new Promise<void>((resolve, reject) => {
+      uploadStream.on('finish', () => resolve());
+      uploadStream.on('error', reject);
+      uploadStream.end();
+    });
+    for (const chunkFile of chunkFiles) {
+      await chunkBucket.delete(chunkFile._id);
+    }
+    return res.status(201).json({
+      message: `Package ${name}@${version} uploaded successfully!`,
+      fileId: uploadStream.id
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.post('/api/downloadPrebuilt', async (req: Request, res: Response, next: NextFunction): Promise<any> => {
   const authHeader = req.headers['authorization'];
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
